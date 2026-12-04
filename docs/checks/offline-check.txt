@@ -1,0 +1,24 @@
+﻿[OK  ] compute_full_pinyin: guojijiaoliu
+[OK  ] compute_initials: gjjl
+[OK  ] compute_latin_lowercased: aiyingxiao/aiyx
+[OK  ] compute_empty_text: empty string yields empty pair
+[OK  ] alias_tokens_one_per_line: ['quanqiuliandong', 'qqld', 'aiyingxiao', 'aiyx']
+[OK  ] alias_token_content: ['quanqiuliandong', 'qqld', 'aiyingxiao', 'aiyx']
+[OK  ] alias_tokens_deduplicated
+[OK  ] stored_pinyin_is_lower_case: storage layer normalises to lower case
+[OK  ] ac2_exact_before_prefix: ['����', '���ʽ���', 'ȫ������', '���ʽ�������', '��ȫ��������']
+[OK  ] ac2_prefix_before_contains: ['����', '���ʽ���', 'ȫ������', '���ʽ�������', '��ȫ��������']
+[OK  ] ac2_shorter_name_first: ['����', '���ʽ���', 'ȫ������', '���ʽ�������', '��ȫ��������']
+[OK  ] ac1_alias_initials_exact_first: ['ȫ������', '����', '���ʽ���', '���ʽ�������', '��ȫ��������']
+[OK  ] ac1_alias_exact_before_contains: ['ȫ������', '����', '���ʽ���', '���ʽ�������', '��ȫ��������']
+[OK  ] sql_block_found
+[OK  ] sql_defines_match_rank
+[OK  ] sql_orders_by_match_rank
+[OK  ] sql_select_exposes_match_rank
+[OK  ] sql_no_string_interpolation: no percent or format applied to the SQL template
+[OK  ] every_sql_parameter_is_bound: []
+[OK  ] every_like_declares_escape: like=16 escape=16
+[OK  ] tenant_predicate_present
+[OK  ] soft_delete_predicate_present
+CHECKS_FAILED=0
+SELF-CHECK PASSED
