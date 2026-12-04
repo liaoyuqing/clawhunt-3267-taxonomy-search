@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
 from tests.helpers import ORG_B, SITE_B, TENANT_B_HEADERS, TENANT_HEADERS, make_dict, make_tag
 
@@ -88,6 +89,43 @@ def test_ac1_alias_initials_prefix_matches(client, session):
     resp = client.get("/api/taxonomy/search", params={"q": "qq"}, headers=TENANT_HEADERS)
     names = [i["name"] for i in resp.json()["items"]]
     assert "联动联盟" not in names, names
+
+
+def test_ac1_mid_token_fragment_does_not_match(client, session):
+    """AC1 boundary: `%|<q>%` only matches at a token start, never mid-token.
+
+    aliases_pinyin for "全球联盟" folds to
+    "|quanqiulianmeng|quanqiuliandong|qqld|"; the pattern for q="nqi" is
+    "%|nqi%" and that blob has no "|" right before "nqi", so nqi cannot enter
+    the alias exact/prefix lanes. A row whose own pinyin starts with "nqi" is the
+    positive control: it must rank above the mid-token hit, which can only be a
+    contains match.
+    """
+    d = make_dict(session, "industry", "产业方向")
+    make_tag(session, d, "全球联盟", aliases=["quanqiulianmeng", "全球联动"], sort_order=5)
+    make_tag(session, d, "nqi 前缀行", sort_order=1)  # pinyin starts with "nqi"
+    session.commit()
+
+    # (1) a real token start does reach the alias lane
+    resp = client.get("/api/taxonomy/search", params={"q": "qq"}, headers=TENANT_HEADERS)
+    assert resp.status_code == 200, resp.text
+    by_name = {i["name"]: i for i in resp.json()["items"]}
+    assert by_name["全球联盟"]["matched_by"] == "alias"
+
+    # (2) the folded blob itself: "%|nqi%" is false on a mid-token fragment
+    folded = "|quanqiulianmeng|quanqiuliandong|qqld|"
+    hit = session.execute(
+        text("SELECT CAST(:b AS text) LIKE :p ESCAPE '\\'"),
+        {"b": folded, "p": "%|nqi%"},
+    ).scalar()
+    assert hit is False, "mid-token fragment matched the alias-prefix pattern"
+
+    # (3) end to end: any hit for nqi is a contains match, so the prefix row wins
+    resp = client.get("/api/taxonomy/search", params={"q": "nqi"}, headers=TENANT_HEADERS)
+    assert resp.status_code == 200, resp.text
+    names = [i["name"] for i in resp.json()["items"]]
+    if "全球联盟" in names:
+        assert names.index("nqi 前缀行") < names.index("全球联盟"), names
 
 
 def test_ac1_blank_query_is_rejected(client, industry):
