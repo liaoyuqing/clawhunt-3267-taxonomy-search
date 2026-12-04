@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import pytest
+
+from tests.helpers import make_dict, make_tag
+
+
+@pytest.fixture()
+def industry(session):
+    d = make_dict(session, "industry", "产业方向")
+    make_tag(session, d, "智能制造", sort_order=1)
+    make_tag(session, d, "国际交流", aliases=["guoji"], sort_order=2)
+    session.commit()
+    return d
+
+
+@pytest.mark.parametrize(
+    "query,target",
+    [
+        ("gj", "国际交流"),          # initial-letters abbreviation
+        ("GJ", "国际交流"),          # case insensitivity
+        ("guojijiaoliu", "国际交流"), # full pinyin
+        ("guoji", "国际交流"),        # alias pinyin
+    ],
+)
+def test_ac1_initials_and_full_pinyin_and_alias_match(client, industry, query, target):
+    """AC1: a pinyin/alias fragment finds the matching tag."""
+    resp = client.get("/api/taxonomy/search", params={"q": query})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    names = [item["name"] for item in body["items"]]
+    assert names, f"no result for q={query!r}"
+    assert names[0] == target, f"q={query!r} top result {names[0]!r} != {target!r} ({names})"
+
+
+def test_ac1_blank_query_is_rejected(client, industry):
+    resp = client.get("/api/taxonomy/search", params={"q": "   "})
+    assert resp.status_code == 422
+
+
+def test_ac1_result_carries_dict_and_full_path(client, session):
+    """Every result carries its dictionary and the materialised tree path."""
+    d = make_dict(session, "capability", "能力标签")
+    root = make_tag(session, d, "产业资源")
+    child = make_tag(session, d, "项目对接", parent_id=root.id)
+    session.commit()
+    resp = client.get("/api/taxonomy/search", params={"q": "项目"})
+    assert resp.status_code == 200
+    items = {i["name"]: i for i in resp.json()["items"]}
+    assert "项目对接" in items
+    item = items["项目对接"]
+    assert item["dict"] == {"code": "capability", "name": "能力标签"}
+    assert item["path"] == "产业资源/项目对接"
+
+
+def test_ac2_exact_match_ranks_before_prefix(client, session):
+    """AC2: exact match before prefix before contains, stable across calls."""
+    d = make_dict(session, "industry", "产业方向")
+    make_tag(session, d, "国际", sort_order=3)
+    make_tag(session, d, "国际交流", sort_order=1)
+    make_tag(session, d, "国际交流中心", sort_order=2)
+    # alias-exact must stay in rank 0 (not demoted because it came via alias)
+    make_tag(session, d, "全球联动", aliases=["国际"], sort_order=9)
+    session.commit()
+
+    first = client.get("/api/taxonomy/search", params={"q": "国际"})
+    second = client.get("/api/taxonomy/search", params={"q": "国际"})
+    assert first.status_code == 200
+    ids1 = [i["id"] for i in first.json()["items"]]
+    ids2 = [i["id"] for i in second.json()["items"]]
+    assert ids1 == ids2, "result order is not stable across identical calls"
+
+    ranked = first.json()["items"]
+    names = [i["name"] for i in ranked]
+    rank = {n: idx for idx, n in enumerate(names)}
+    # exact "国际" (rank 0) must precede prefix matches
+    assert rank["国际"] < rank["国际交流"]
+    assert rank["国际"] < rank["国际交流中心"]
+    # alias-exact "全球联动" also rank 0, so it precedes prefix-only tags
+    assert rank["全球联动"] < rank["国际交流"]
+    # among prefix matches, shorter name first
+    assert rank["国际交流"] < rank["国际交流中心"]
+    # matched_by reported correctly
+    by_name = {i["name"]: i for i in ranked}
+    assert by_name["国际"]["matched_by"] == "name"
+    assert by_name["全球联动"]["matched_by"] == "alias"
+
+
+def test_ac2_limit_is_twenty(client, session):
+    d = make_dict(session, "region", "区域")
+    for i in range(30):
+        make_tag(session, d, f"区域{i:02d}")
+    session.commit()
+    resp = client.get("/api/taxonomy/search", params={"q": "区域"})
+    body = resp.json()
+    assert len(body["items"]) == 20
+    assert body["total"] == 30
+
+
+def test_dict_filter_scopes_results(client, session):
+    d1 = make_dict(session, "industry", "产业方向")
+    d2 = make_dict(session, "region", "区域")
+    make_tag(session, d1, "智能物流")
+    make_tag(session, d2, "智能园区")
+    session.commit()
+    resp = client.get("/api/taxonomy/search", params={"q": "智能", "dict": "region"})
+    names = [i["name"] for i in resp.json()["items"]]
+    assert names == ["智能园区"]

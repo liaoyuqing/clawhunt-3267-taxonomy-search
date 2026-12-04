@@ -1,0 +1,14 @@
+QUERY q=国际 (run 1)
+total=3
+01. name=国际 dict=industry/产业方向 path=国际 matched_by=name
+02. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=name
+03. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=name
+
+QUERY q=国际 (run 2)
+total=3
+01. name=国际 dict=industry/产业方向 path=国际 matched_by=name
+02. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=name
+03. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=name
+
+order_stable=True
+EXIT=0

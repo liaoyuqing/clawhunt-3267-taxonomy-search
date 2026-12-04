@@ -1,0 +1,20 @@
+QUERY q=gj
+total=3
+01. name=国际 dict=industry/产业方向 path=国际 matched_by=pinyin_initials
+02. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=pinyin_initials
+03. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=pinyin_initials
+
+QUERY q=guojijiaoliu
+total=2
+01. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=pinyin_full
+02. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=pinyin_full
+
+QUERY q=guoji
+total=3
+01. name=国际 dict=industry/产业方向 path=国际 matched_by=pinyin_full
+02. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=alias
+03. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=pinyin_full
+
+QUERY q=zznz
+total=0
+EXIT=0
