@@ -1,0 +1,18 @@
+Same tag name and initials exist in TWO tenants.
+
+TENANT A (org=1111.., site=2222..) q=gjjl
+total=1
+01. name=国际交流 dict=industry/产业方向 path=国际交流 matched_by=pinyin_initials
+
+TENANT B (org=3333.., site=4444..) q=gjjl
+total=1
+01. name=国际交流 dict=industry/产业方向 path=国际交流 matched_by=pinyin_initials
+
+expected a_id=76b75f6a-191a-4151-a803-c075f8d086c0
+expected b_id=9b4321c9-a42a-4b91-8cbb-d6b9507a9857
+a_ids=['76b75f6a-191a-4151-a803-c075f8d086c0']
+b_ids=['9b4321c9-a42a-4b91-8cbb-d6b9507a9857']
+a_sees_only_own=True
+b_sees_only_own=True
+disjoint=True
+EXIT=0

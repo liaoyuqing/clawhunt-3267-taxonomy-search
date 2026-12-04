@@ -3,9 +3,13 @@ total=2
 01. name=国际交流 dict=industry/产业方向 path=产业资源/国际交流 matched_by=pinyin_initials
 02. name=国际交流中心 dict=industry/产业方向 path=国际交流中心 matched_by=pinyin_initials
 
-AFTER rename q=gjhz
+AFTER rename q=gjhz (new initials)
 total=1
 01. name=国际合作 dict=industry/产业方向 path=产业资源/国际合作 matched_by=pinyin_initials
+
+AFTER rename q=guojihezuo (new full)
+total=1
+01. name=国际合作 dict=industry/产业方向 path=产业资源/国际合作 matched_by=pinyin_full
 
 AFTER rename q=gjjl (old initials)
 total=1

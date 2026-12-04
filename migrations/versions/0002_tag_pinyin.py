@@ -3,6 +3,12 @@
 Revision ID: 0002_tag_pinyin
 Revises: 0001_initial
 Create Date: 2026-12-04
+
+The backfill imports app.domain.pinyin.compute / alias_pinyin so the stored
+format is byte-for-byte identical to what the runtime write path produces.
+There is exactly one pinyin implementation in the project; this migration must
+never re-implement it (a divergent backfill once produced space-containing
+strings that the runtime compute() would never emit).
 """
 from __future__ import annotations
 
@@ -27,11 +33,21 @@ def upgrade() -> None:
 
 
 def _backfill() -> None:
-    # Import here so a plain `alembic upgrade` does not require pypinyin until
-    # the backfill actually runs.
-    from pypinyin import Style, lazy_pinyin
+    _backfill_with(op.get_bind())
 
-    conn = op.get_bind()
+
+def _backfill_with(conn) -> None:
+    """Backfill every tag row from the single runtime implementation.
+
+    Exposed (module-level, connection-accepting) so tests can drive the exact
+    same code path against a scratch schema and prove the stored format equals
+    compute() output character for character.
+    """
+    # Delayed import: a plain `alembic upgrade` on a DB with no tags must not
+    # require pypinyin to be installed. Importing here keeps the dependency
+    # optional while still guaranteeing a single implementation.
+    from app.domain.pinyin import alias_pinyin, compute
+
     offset = 0
     while True:
         rows = conn.execute(
@@ -41,19 +57,12 @@ def _backfill() -> None:
         if not rows:
             break
         for row in rows:
-            name = row.name or ""
-            full = "".join(lazy_pinyin(name)).lower()
-            initials = "".join(lazy_pinyin(name, style=Style.FIRST_LETTER)).lower()
-            alias_chunks = []
-            for alias in row.aliases or []:
-                af = "".join(lazy_pinyin(alias)).lower()
-                ai = "".join(lazy_pinyin(alias, style=Style.FIRST_LETTER)).lower()
-                alias_chunks.append(af + "|" + ai)
+            full, initials = compute(row.name or "")
             conn.execute(
                 sa.text(
                     "UPDATE tag SET pinyin_full = :pf, pinyin_initials = :pi, aliases_pinyin = :ap WHERE id = :id"
                 ),
-                {"pf": full, "pi": initials, "ap": "\n".join(alias_chunks), "id": row.id},
+                {"pf": full, "pi": initials, "ap": alias_pinyin(row.aliases), "id": row.id},
             )
         offset += BATCH
 

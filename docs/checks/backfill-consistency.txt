@@ -1,0 +1,7 @@
+name | stored_full | expect_full | stored_initials | expect_initials | alias_blob_match
+2026 招商 | 2026zhaoshang | 2026zhaoshang | 2026zs | 2026zs | True
+AI 营销 | aiyingxiao | aiyingxiao | aiyx | aiyx | True
+国际交流 | guojijiaoliu | guojijiaoliu | gjjl | gjjl | True
+智能制造 | zhinengzhizao | zhinengzhizao | znzz | znzz | True
+all_rows_match=True
+EXIT=0

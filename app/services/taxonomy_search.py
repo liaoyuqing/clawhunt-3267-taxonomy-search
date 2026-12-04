@@ -4,9 +4,19 @@ Ranking happens entirely in SQL (proposal AC2): 0 = exact, 1 = prefix,
 2 = contains, computed per dimension, then LEAST() takes the best dimension.
 Ordering is match_rank, length(name), sort_order, id -- never re-sorted in
 Python after LIMIT, which would let an exact match fall off page one.
+
+Every query is tenant-scoped: the caller must pass org_id and site_id, and
+both the tag row and its owning dictionary are constrained, so one tenant can
+never see another tenant's labels.
+
+aliases_pinyin stores one token per line (see app/domain/pinyin.alias_pinyin),
+so exact / prefix alias checks are done on line boundaries by folding the
+newlines to '|' and wrapping the blob in the same character -- a delimiter
+that can never occur inside a token (tokens keep only alphanumerics).
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -53,8 +63,8 @@ WITH ranked AS (
               WHEN EXISTS (SELECT 1 FROM unnest(t.aliases) a WHERE lower(a) = :ql) THEN 0
               WHEN EXISTS (SELECT 1 FROM unnest(t.aliases) a WHERE lower(a) LIKE :ql_pref ESCAPE '\\') THEN 1
               WHEN EXISTS (SELECT 1 FROM unnest(t.aliases) a WHERE lower(a) LIKE :ql_cont ESCAPE '\\') THEN 2
-              WHEN (' ' || t.aliases_pinyin || ' ') LIKE :ap_exact ESCAPE '\\' THEN 0
-              WHEN (' ' || t.aliases_pinyin || ' ') LIKE :ap_pref ESCAPE '\\' THEN 1
+              WHEN ('|' || replace(t.aliases_pinyin, chr(10), '|') || '|') LIKE :ap_exact ESCAPE '\\' THEN 0
+              WHEN ('|' || replace(t.aliases_pinyin, chr(10), '|') || '|') LIKE :ap_pref ESCAPE '\\' THEN 1
               WHEN t.aliases_pinyin LIKE :qc_cont ESCAPE '\\' THEN 2
               ELSE 9 END AS alias_rank,
          CASE WHEN CAST(:qc AS text) <> '' AND t.pinyin_full = :qc THEN 0
@@ -66,8 +76,10 @@ WITH ranked AS (
               WHEN CAST(:qc AS text) <> '' AND t.pinyin_initials LIKE :qc_cont ESCAPE '\\' THEN 2
               ELSE 9 END AS pi_rank
   FROM tag t
-  JOIN tag_dict d ON d.id = t.dict_id
+  JOIN tag_dict d ON d.id = t.dict_id AND d.org_id = :org_id AND d.site_id = :site_id
   WHERE t.deleted_at IS NULL
+    AND t.org_id = :org_id
+    AND t.site_id = :site_id
     AND (CAST(:dict_code AS text) IS NULL OR d.code = CAST(:dict_code AS text))
     AND (
       lower(t.name) LIKE :ql_cont ESCAPE '\\'
@@ -93,7 +105,15 @@ LIMIT :lim
 """
 
 
-def search_tags(session: Session, q: str, dict_code: str | None = None, limit: int = 20) -> SearchResult:
+def search_tags(
+    session: Session,
+    q: str,
+    *,
+    org_id: uuid.UUID,
+    site_id: uuid.UUID,
+    dict_code: str | None = None,
+    limit: int = 20,
+) -> SearchResult:
     raw = (q or "").strip()
     if raw == "":
         return SearchResult(items=[], total=0)
@@ -109,9 +129,11 @@ def search_tags(session: Session, q: str, dict_code: str | None = None, limit: i
         "qc": qc,
         "qc_pref": esc_qc + "%",
         "qc_cont": "%" + esc_qc + "%",
-        "ap_exact": "% " + esc_qc + " %",
-        "ap_pref": "% " + esc_qc + "%",
+        "ap_exact": "%|" + esc_qc + "|%",
+        "ap_pref": "%|" + esc_qc + "%",
         "dict_code": dict_code,
+        "org_id": str(org_id),
+        "site_id": str(site_id),
         "lim": limit,
     }
     rows = session.execute(text(_SQL), params).mappings().all()

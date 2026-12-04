@@ -55,7 +55,8 @@ class Tag(Base, TimestampMixin, OrgScopedMixin):
     # Persisted pinyin of name (full + initials). Written on every save.
     pinyin_full: Mapped[str] = mapped_column(String(256), nullable=False, default="", server_default="")
     pinyin_initials: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
-    # aliases_pinyin holds "full|initials" for every alias, joined by newline.
+    # aliases_pinyin holds one token per line: each alias contributes its full
+    # pinyin and its initials as two newline-separated tokens.
     aliases_pinyin: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     # Materialised tree path, e.g. "A/B/C"; written on save.
     path: Mapped[str] = mapped_column(String(512), nullable=False, default="", server_default="")

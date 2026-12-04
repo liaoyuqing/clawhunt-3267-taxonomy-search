@@ -1,13 +1,26 @@
-﻿python : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
-At line:1 char:241
-+ ... onomy_3267_mig2'; $out = (python -m alembic upgrade head 2>&1 | Out-S ...
-+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
+=== DB tax3267_r2a (fresh empty) : alembic upgrade head ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 INFO  [alembic.runtime.migration] Will assume transactional DDL.
-INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, initial tag dictionary schema
-INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_tag_pinyin, add persisted pinyin columns, indexe
-s and backfill
-
 EXIT=0
+=== current ===
+0002_tag_pinyin (head)
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+=== DB tax3267_r2b (fresh empty) : alembic upgrade head ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+EXIT=0
+=== downgrade 0001_initial ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0002_tag_pinyin -> 0001_initial, add persisted pinyin columns, indexes and backfill
+EXIT=0
+=== upgrade head again (round trip) ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_tag_pinyin, add persisted pinyin columns, indexes and backfill
+EXIT=0
+=== current ===
+0002_tag_pinyin (head)
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.

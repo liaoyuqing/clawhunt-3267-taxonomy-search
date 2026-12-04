@@ -5,7 +5,8 @@ A standalone FastAPI + SQLAlchemy 2 service that implements
 **full pinyin** and **pinyin initials**, return the first 20 rows ordered by
 **exact -> prefix -> contains**, each row carrying its *dictionary* and its
 *full tree path*. Pinyin is pre-computed and stored at save time (pypinyin),
-and a rename refreshes the stored index through the same write path.
+and a rename refreshes the stored index through the same write path. Every
+query is tenant-scoped by the `X-Org-Id` / `X-Site-Id` headers.
 
 ## Tech stack
 
@@ -28,6 +29,18 @@ app/
 migrations/                  Alembic migrations (0001 schema, 0002 pinyin + backfill)
 tests/                       pytest suite (AC1 / AC2 / AC3)
 ```
+
+## Tenancy (required headers)
+
+The endpoint is multi-tenant. Every request **must** send both headers:
+
+- `X-Org-Id` - the caller's organisation UUID
+- `X-Site-Id` - the caller's site UUID
+
+Both the tag row and its owning dictionary are filtered by `org_id` and
+`site_id`, so a caller can never see another tenant's labels even when two
+tenants share a tag name and its initials. A missing, blank or non-UUID header
+is rejected with `422`, not silently widened to "all tenants".
 
 ## Configuration
 
@@ -55,8 +68,10 @@ uvicorn app.main:app --host <bind> --port <port>
 Then:
 
 ```
-curl "http://<host>:<port>/api/taxonomy/search?q=gj"
-curl "http://<host>:<port>/api/taxonomy/search?q=guojijiaoliu&dict=industry"
+curl -H "X-Org-Id: <org-uuid>" -H "X-Site-Id: <site-uuid>" \
+     "http://<host>:<port>/api/taxonomy/search?q=gj"
+curl -H "X-Org-Id: <org-uuid>" -H "X-Site-Id: <site-uuid>" \
+     "http://<host>:<port>/api/taxonomy/search?q=guojijiaoliu&dict=industry"
 ```
 
 Expected shape:
@@ -86,9 +101,21 @@ Expected: all tests pass. The three acceptance criteria map to:
 
 | AC | Test file / function |
 | --- | --- |
-| AC1 initials / full pinyin / alias search | `tests/test_taxonomy_search.py::test_ac1_initials_and_full_pinyin_and_alias_match` |
+| AC1 initials / full pinyin / alias search | `tests/test_taxonomy_search.py::test_ac1_initials_and_full_pinyin_and_alias_match` (parametrised: `gj`, `GJ`, `guojijiaoliu`, alias `guoji`) |
+| AC1 any alias, not just the first, matches by pinyin | `tests/test_taxonomy_search.py::test_ac1_second_alias_matches_by_pinyin` |
+| AC1 result carries dict + full path | `tests/test_taxonomy_search.py::test_ac1_result_carries_dict_and_full_path` |
+| AC1 blank query rejected | `tests/test_taxonomy_search.py::test_ac1_blank_query_is_rejected` |
 | AC2 exact before prefix ordering | `tests/test_taxonomy_search.py::test_ac2_exact_match_ranks_before_prefix` |
+| AC2 result cap is 20 | `tests/test_taxonomy_search.py::test_ac2_limit_is_twenty` |
+| `dict` filter scopes results | `tests/test_taxonomy_search.py::test_dict_filter_scopes_results` |
+| Tenant isolation (no cross-tenant rows) | `tests/test_taxonomy_search.py::test_search_is_scoped_to_tenant` |
+| Missing / malformed tenant header -> 422 | `tests/test_taxonomy_search.py::test_missing_tenant_header_is_rejected`, `test_malformed_tenant_header_is_rejected` |
 | AC3 rename keeps pinyin index in sync | `tests/test_pinyin_sync.py::test_ac3_rename_updates_pinyin_and_search` |
+| AC3 direct ORM update still refreshes | `tests/test_pinyin_sync.py::test_ac3_event_hook_catches_direct_orm_update` |
+| AC3 bulk import leaves no empty pinyin | `tests/test_pinyin_sync.py::test_ac3_import_leaves_no_empty_pinyin` |
+| AC3 rename keeps alias search working | `tests/test_pinyin_sync.py::test_ac3_rename_keeps_alias_search_working` |
+| Backfill equals runtime `compute()` | `tests/test_backfill_consistency.py::test_backfill_matches_runtime_compute` |
+| Pinyin / alias-blob primitives | `tests/test_pinyin_sync.py::test_compute_full_and_initials`, `test_alias_pinyin_is_one_token_per_line` |
 
 If `DATABASE_URL` is not set the database-backed tests are skipped with an
 explicit message rather than silently passing.
@@ -102,6 +129,12 @@ explicit message rather than silently passing.
 - Polyphonic characters use pypinyin default (most common) reading; a
   less-common reading can be added to `aliases` and is searched with the same
   weight as the main name.
+- The alias pinyin blob (`aliases_pinyin`) stores **one token per line**: each
+  alias contributes its full pinyin and its initials as two newline-separated
+  tokens. Alias exact / prefix ranking is judged on those line boundaries, so
+  the second (and later) alias matches at exact/prefix rank, not only contains.
+- The migration backfill imports `app.domain.pinyin.compute` / `alias_pinyin`
+  directly, so the stored format cannot drift from the runtime write path.
 
 ## Rename keeps the index in sync
 
@@ -123,6 +156,7 @@ write time from `parent_id`, so no recursive query is needed at search time.
 ## Notes
 
 - Soft delete: every search filters `deleted_at IS NULL`.
+- Tenancy: every query also filters `org_id` / `site_id` from the request headers.
 - `dict` filter is optional and tolerates an empty value (cross-dictionary search).
 - Business tables carry `id(UUID)`, `org_id`, `site_id`, `created_at`,
   `created_by`, `updated_at`, `deleted_at`.

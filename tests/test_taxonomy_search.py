@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.helpers import make_dict, make_tag
+from tests.helpers import ORG_B, SITE_B, TENANT_B_HEADERS, TENANT_HEADERS, make_dict, make_tag
 
 
 @pytest.fixture()
@@ -17,15 +17,15 @@ def industry(session):
 @pytest.mark.parametrize(
     "query,target",
     [
-        ("gj", "国际交流"),          # initial-letters abbreviation
-        ("GJ", "国际交流"),          # case insensitivity
-        ("guojijiaoliu", "国际交流"), # full pinyin
-        ("guoji", "国际交流"),        # alias pinyin
+        ("gj", "国际交流"),           # initial-letters abbreviation
+        ("GJ", "国际交流"),           # case insensitivity
+        ("guojijiaoliu", "国际交流"),  # full pinyin
+        ("guoji", "国际交流"),         # alias pinyin
     ],
 )
 def test_ac1_initials_and_full_pinyin_and_alias_match(client, industry, query, target):
     """AC1: a pinyin/alias fragment finds the matching tag."""
-    resp = client.get("/api/taxonomy/search", params={"q": query})
+    resp = client.get("/api/taxonomy/search", params={"q": query}, headers=TENANT_HEADERS)
     assert resp.status_code == 200, resp.text
     body = resp.json()
     names = [item["name"] for item in body["items"]]
@@ -33,8 +33,34 @@ def test_ac1_initials_and_full_pinyin_and_alias_match(client, industry, query, t
     assert names[0] == target, f"q={query!r} top result {names[0]!r} != {target!r} ({names})"
 
 
+def test_ac1_second_alias_matches_by_pinyin(client, session):
+    """AC1: the SECOND alias also hits at exact/prefix rank via pinyin.
+
+    Regression guard for the delimiter bug: aliases_pinyin stores one token
+    per line, so an exact/prefix check on the line boundary must still fire
+    for tokens that are not the very first one.
+    """
+    d = make_dict(session, "industry", "产业方向")
+    # second alias "全球联动" -> full quanqiuliandong, initials qqld
+    make_tag(session, d, "全球联盟", aliases=["quanqiulianmeng", "全球联动"], sort_order=5)
+    # contains-only competitor: pinyin "daquanqiuliandongqu" contains the query
+    make_tag(session, d, "大全球联动区", sort_order=9)
+    session.commit()
+
+    for query in ("quanqiuliandong", "qqld"):
+        resp = client.get("/api/taxonomy/search", params={"q": query}, headers=TENANT_HEADERS)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        top = items[0]
+        assert top["name"] == "全球联盟", f"q={query!r} top={top['name']!r} ({[i['name'] for i in items]})"
+        assert top["matched_by"] == "alias", f"q={query!r} matched_by={top['matched_by']!r}"
+        # exact/prefix on the second alias must beat the contains-only row
+        names = [i["name"] for i in items]
+        assert names.index("全球联盟") < names.index("大全球联动区")
+
+
 def test_ac1_blank_query_is_rejected(client, industry):
-    resp = client.get("/api/taxonomy/search", params={"q": "   "})
+    resp = client.get("/api/taxonomy/search", params={"q": "   "}, headers=TENANT_HEADERS)
     assert resp.status_code == 422
 
 
@@ -44,7 +70,7 @@ def test_ac1_result_carries_dict_and_full_path(client, session):
     root = make_tag(session, d, "产业资源")
     child = make_tag(session, d, "项目对接", parent_id=root.id)
     session.commit()
-    resp = client.get("/api/taxonomy/search", params={"q": "项目"})
+    resp = client.get("/api/taxonomy/search", params={"q": "项目"}, headers=TENANT_HEADERS)
     assert resp.status_code == 200
     items = {i["name"]: i for i in resp.json()["items"]}
     assert "项目对接" in items
@@ -63,8 +89,8 @@ def test_ac2_exact_match_ranks_before_prefix(client, session):
     make_tag(session, d, "全球联动", aliases=["国际"], sort_order=9)
     session.commit()
 
-    first = client.get("/api/taxonomy/search", params={"q": "国际"})
-    second = client.get("/api/taxonomy/search", params={"q": "国际"})
+    first = client.get("/api/taxonomy/search", params={"q": "国际"}, headers=TENANT_HEADERS)
+    second = client.get("/api/taxonomy/search", params={"q": "国际"}, headers=TENANT_HEADERS)
     assert first.status_code == 200
     ids1 = [i["id"] for i in first.json()["items"]]
     ids2 = [i["id"] for i in second.json()["items"]]
@@ -91,7 +117,7 @@ def test_ac2_limit_is_twenty(client, session):
     for i in range(30):
         make_tag(session, d, f"区域{i:02d}")
     session.commit()
-    resp = client.get("/api/taxonomy/search", params={"q": "区域"})
+    resp = client.get("/api/taxonomy/search", params={"q": "区域"}, headers=TENANT_HEADERS)
     body = resp.json()
     assert len(body["items"]) == 20
     assert body["total"] == 30
@@ -103,6 +129,41 @@ def test_dict_filter_scopes_results(client, session):
     make_tag(session, d1, "智能物流")
     make_tag(session, d2, "智能园区")
     session.commit()
-    resp = client.get("/api/taxonomy/search", params={"q": "智能", "dict": "region"})
+    resp = client.get(
+        "/api/taxonomy/search",
+        params={"q": "智能", "dict": "region"},
+        headers=TENANT_HEADERS,
+    )
     names = [i["name"] for i in resp.json()["items"]]
     assert names == ["智能园区"]
+
+
+def test_search_is_scoped_to_tenant(client, session):
+    """P0: two tenants share a name/initials but never see each other's rows."""
+    d_a = make_dict(session, "industry", "产业方向")
+    tag_a = make_tag(session, d_a, "国际交流", aliases=["guoji"])
+    d_b = make_dict(session, "industry", "产业方向", org_id=ORG_B, site_id=SITE_B)
+    tag_b = make_tag(session, d_b, "国际交流", aliases=["guoji"])
+    session.commit()
+
+    resp_a = client.get("/api/taxonomy/search", params={"q": "gjjl"}, headers=TENANT_HEADERS)
+    assert resp_a.status_code == 200, resp_a.text
+    items_a = resp_a.json()["items"]
+    assert [i["name"] for i in items_a] == ["国际交流"]
+    assert items_a[0]["id"] == str(tag_a.id)
+    assert items_a[0]["id"] != str(tag_b.id)
+
+    resp_b = client.get("/api/taxonomy/search", params={"q": "gjjl"}, headers=TENANT_B_HEADERS)
+    items_b = resp_b.json()["items"]
+    assert [i["id"] for i in items_b] == [str(tag_b.id)]
+
+
+def test_missing_tenant_header_is_rejected(client, industry):
+    resp = client.get("/api/taxonomy/search", params={"q": "国际"})
+    assert resp.status_code == 422
+
+
+def test_malformed_tenant_header_is_rejected(client, industry):
+    bad = {"X-Org-Id": "not-a-uuid", "X-Site-Id": str(TENANT_HEADERS["X-Site-Id"])}
+    resp = client.get("/api/taxonomy/search", params={"q": "国际"}, headers=bad)
+    assert resp.status_code == 422
