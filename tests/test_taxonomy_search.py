@@ -58,6 +58,37 @@ def test_ac1_second_alias_matches_by_pinyin(client, session):
         names = [i["name"] for i in items]
         assert names.index("全球联盟") < names.index("大全球联动区")
 
+def test_ac1_alias_initials_prefix_matches(client, session):
+    """AC1: an alias-initials PREFIX hits via the alias dimension (ap_pref).
+
+    ap_exact is '%|<q>|%' while ap_pref is '%|<q>%' (one fewer trailing '|'),
+    so a strict prefix of a token -- e.g. 'qq' of the token 'qqld' -- matches at
+    rank 1 without matching exactly. The control row below owns the same
+    full-pinyin alias but no 'qqld' token, so 'qq' must not reach it: this keeps
+    the positive assertion from being trivially true.
+    """
+    d = make_dict(session, "industry", "产业方向")
+    # second alias "全球联动" -> tokens quanqiuliandong, qqld
+    make_tag(session, d, "全球联盟", aliases=["quanqiulianmeng", "全球联动"], sort_order=5)
+    # control: full-pinyin alias only; nothing here can produce a "qq" token
+    make_tag(session, d, "联动联盟", aliases=["quanqiulianmeng"], sort_order=9)
+    session.commit()
+
+    for query in ("qq", "quanqiulian"):
+        resp = client.get("/api/taxonomy/search", params={"q": query}, headers=TENANT_HEADERS)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        by_name = {i["name"]: i for i in items}
+        assert "全球联盟" in by_name, f"q={query!r} missing; got {[i['name'] for i in items]}"
+        assert by_name["全球联盟"]["matched_by"] == "alias", (
+            f"q={query!r} matched_by={by_name['全球联盟']['matched_by']!r}"
+        )
+
+    # negative control: a full-pinyin alias alone must not satisfy q="qq"
+    resp = client.get("/api/taxonomy/search", params={"q": "qq"}, headers=TENANT_HEADERS)
+    names = [i["name"] for i in resp.json()["items"]]
+    assert "联动联盟" not in names, names
+
 
 def test_ac1_blank_query_is_rejected(client, industry):
     resp = client.get("/api/taxonomy/search", params={"q": "   "}, headers=TENANT_HEADERS)
